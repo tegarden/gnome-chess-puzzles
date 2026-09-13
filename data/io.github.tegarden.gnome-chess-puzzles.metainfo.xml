@@ -19,6 +19,16 @@
   <url type="homepage">https://github.com/tegarden/gnome-chess-puzzles</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.0" date="2026-09-13">
+      <description>
+        <ul>
+          <li>Add offline Stockfish analysis with an evaluation bar and up to five continuation rows after mistakes and non-checkmate puzzle endings.</li>
+          <li>Highlight the correct piece's starting square with a blinking green hint after an incorrect move.</li>
+          <li>Show the total number of games played in the history window.</li>
+          <li>Start a new puzzle by clicking the board after completing a puzzle.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-09-05">
       <description>
         <ul>
