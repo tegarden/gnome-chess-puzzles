@@ -100,7 +100,7 @@ pub fn show_window(application: &adw::Application) {
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
-    refresh_table(&scrolled);
+    refresh_table(&scrolled, &title);
     content.append(&scrolled);
 
     let clear_button = gtk::Button::builder()
@@ -108,8 +108,9 @@ pub fn show_window(application: &adw::Application) {
         .halign(gtk::Align::End)
         .build();
     let scrolled_for_clear = scrolled.clone();
+    let title_for_clear = title.clone();
     clear_button.connect_clicked(move |_| match clear() {
-        Ok(()) => refresh_table(&scrolled_for_clear),
+        Ok(()) => refresh_table(&scrolled_for_clear, &title_for_clear),
         Err(error) => eprintln!("could not clear puzzle history: {error}"),
     });
     content.append(&clear_button);
@@ -119,15 +120,23 @@ pub fn show_window(application: &adw::Application) {
     window.present();
 }
 
-fn refresh_table(scrolled: &gtk::ScrolledWindow) {
+fn refresh_table(scrolled: &gtk::ScrolledWindow, title: &adw::WindowTitle) {
     let child = match entries() {
-        Ok(entries) => history_table(&entries).upcast::<gtk::Widget>(),
-        Err(error) => adw::StatusPage::builder()
-            .icon_name("dialog-error-symbolic")
-            .title("Unable to Load History")
-            .description(error.to_string())
-            .build()
-            .upcast(),
+        Ok(entries) => {
+            let count = entries.len();
+            let noun = if count == 1 { "game" } else { "games" };
+            title.set_subtitle(&format!("{count} {noun} played"));
+            history_table(&entries).upcast::<gtk::Widget>()
+        }
+        Err(error) => {
+            title.set_subtitle("");
+            adw::StatusPage::builder()
+                .icon_name("dialog-error-symbolic")
+                .title("Unable to Load History")
+                .description(error.to_string())
+                .build()
+                .upcast()
+        }
     };
     scrolled.set_child(Some(&child));
 }
