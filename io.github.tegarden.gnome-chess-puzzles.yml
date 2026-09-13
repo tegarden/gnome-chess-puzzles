@@ -16,6 +16,31 @@ finish-args:
   - --device=dri
 
 modules:
+  - name: stockfish
+    buildsystem: simple
+    build-commands:
+      - make -C src -j${FLATPAK_BUILDER_N_JOBS} build ARCH=general-64
+      - install -Dm755 src/stockfish /app/bin/stockfish
+      - install -Dm644 Copying.txt /app/share/licenses/stockfish/COPYING
+      - install -Dm644 AUTHORS /app/share/licenses/stockfish/AUTHORS
+      - install -Dm644 stockfish-source.tar.gz /app/share/licenses/stockfish/stockfish-source.tar.gz
+    sources:
+      - type: archive
+        archive-type: tar-gzip
+        url: https://codeload.github.com/official-stockfish/Stockfish/tar.gz/refs/tags/sf_17.1
+        sha256: 0cfd9396438798cc68f5c0d5fa0bb458bb8ffff7de06add841aaeace86bec1f1
+      - type: file
+        url: https://codeload.github.com/official-stockfish/Stockfish/tar.gz/refs/tags/sf_17.1
+        dest-filename: stockfish-source.tar.gz
+        sha256: 0cfd9396438798cc68f5c0d5fa0bb458bb8ffff7de06add841aaeace86bec1f1
+      - type: file
+        url: https://raw.githubusercontent.com/official-stockfish/networks/master/nn-1c0000000000.nnue
+        dest: src
+        sha256: 1c0000000000a67d629999d932d0c373f7450ce43cd12d0562868f4eaf9ae2ad
+      - type: file
+        url: https://raw.githubusercontent.com/official-stockfish/networks/master/nn-37f18f62d772.nnue
+        dest: src
+        sha256: 37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d
   - name: gnome-chess-puzzles
     buildsystem: meson
     config-opts:

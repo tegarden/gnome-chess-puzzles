@@ -20,4 +20,9 @@ esac
 
 GCP_DATA_DIR="$data_dir" CARGO_TARGET_DIR="$target_dir" cargo build \
   --manifest-path "$source_dir/Cargo.toml" $release_flag
-cp "$target_dir/$profile/gnome-chess-puzzles" "$output"
+# Replace the executable atomically, including while the old version is running.
+staged_output=$(mktemp "${output}.XXXXXX")
+trap 'rm -f "$staged_output"' EXIT HUP INT TERM
+cp "$target_dir/$profile/gnome-chess-puzzles" "$staged_output"
+chmod 755 "$staged_output"
+mv -f "$staged_output" "$output"

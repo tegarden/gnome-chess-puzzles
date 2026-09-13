@@ -122,6 +122,11 @@ impl PuzzleSession {
         self.progress
     }
 
+    pub fn continuation_visible(&self) -> bool {
+        self.progress == Progress::Incorrect
+            || (self.progress.terminal_state().is_some() && !self.position.is_checkmate())
+    }
+
     pub fn last_opponent_move(&self) -> ChessMove {
         self.last_opponent_move
     }
@@ -337,6 +342,29 @@ mod tests {
     }
 
     #[test]
+    fn continuation_appears_on_success_and_is_hidden_in_a_new_session() {
+        let mut completed = session(&["g1f3"]);
+        completed
+            .play_user_move(ChessMove::from_uci("g1f3").unwrap())
+            .unwrap();
+        assert!(completed.continuation_visible());
+        assert!(!session(&["g1f3"]).continuation_visible());
+    }
+
+    #[test]
+    fn revealed_checkmate_has_no_continuation() {
+        let mut session = PuzzleSession::new(
+            Position::from_fen("6Qk/p1p3pp/4N3/1p6/2q1r1n1/2B5/PP4PP/3R1R1K b - - 0 28").unwrap(),
+            ChessMove::from_uci("h8g8").unwrap(),
+            vec![ChessMove::from_uci("f1f8").unwrap()],
+        )
+        .unwrap();
+        session.show_answer().unwrap();
+        assert!(session.position().is_checkmate());
+        assert!(!session.continuation_visible());
+    }
+
+    #[test]
     fn alternate_checkmate_is_accepted_for_puzzle_001kr() {
         let mut session = PuzzleSession::new(
             Position::from_fen("6Qk/p1p3pp/4N3/1p6/2q1r1n1/2B5/PP4PP/3R1R1K b - - 0 28").unwrap(),
@@ -358,6 +386,7 @@ mod tests {
         };
         assert_eq!(user_move.algebraic, "Rd8#");
         assert!(session.position().is_checkmate());
+        assert!(!session.continuation_visible());
         assert_eq!(
             session.progress(),
             Progress::Complete(TerminalState::Succeeded)
@@ -368,13 +397,16 @@ mod tests {
     fn retry_restores_the_position_but_preserves_the_mistake() {
         let mut session = session(&["g1f3"]);
         let before_mistake = session.position().clone();
+        assert!(!session.continuation_visible());
 
         let outcome = session
             .play_user_move(ChessMove::from_uci("b1c3").unwrap())
             .unwrap();
         assert!(matches!(outcome, MoveOutcome::Incorrect { .. }));
         assert_eq!(session.progress(), Progress::Incorrect);
+        assert!(session.continuation_visible());
         assert!(session.retry());
+        assert!(!session.continuation_visible());
         assert_eq!(
             session.position().piece_at(1, 0),
             before_mistake.piece_at(1, 0)
@@ -387,6 +419,7 @@ mod tests {
             session.progress(),
             Progress::Complete(TerminalState::SucceededAfterRetry)
         );
+        assert!(session.continuation_visible());
     }
 
     #[test]
@@ -421,6 +454,7 @@ mod tests {
 
         let progress = session.progress();
         assert_eq!(progress, Progress::Complete(TerminalState::Failed));
+        assert!(session.continuation_visible());
         assert_eq!(progress.feedback_text(), "");
         assert!(!progress.retry_enabled());
         assert!(!progress.show_answer_enabled());

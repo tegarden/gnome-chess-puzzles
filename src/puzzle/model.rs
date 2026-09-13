@@ -116,6 +116,14 @@ impl Position {
         color_from_shakmaty(self.inner.turn())
     }
 
+    pub fn fen(&self) -> String {
+        Fen::from_position(&self.inner, shakmaty::EnPassantMode::Legal).to_string()
+    }
+
+    pub fn is_game_over(&self) -> bool {
+        self.inner.is_game_over()
+    }
+
     pub fn is_checkmate(&self) -> bool {
         self.inner.is_checkmate()
     }

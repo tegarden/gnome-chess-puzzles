@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use adw::prelude::*;
 
+mod analysis;
 mod board;
+mod continuation;
+mod evaluation_bar;
 mod history;
 mod move_list;
 mod puzzle;
@@ -162,6 +165,8 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
     feedback_content.append(&heading);
     feedback_content.append(&side_to_move);
     feedback_content.append(move_list.widget());
+    let continuation = continuation::Continuation::new(&move_list);
+    feedback_content.append(continuation.widget());
 
     let feedback_spacer = adw::gtk::Box::new(adw::gtk::Orientation::Vertical, 0);
     feedback_spacer.set_vexpand(true);
@@ -202,6 +207,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
     let show_answer_button_for_move = show_answer_button.clone();
     let move_list_for_move = move_list.clone();
     let puzzle_id_for_move = id.clone();
+    let continuation_for_move = continuation.clone();
     board.connect_user_move(move |user_move| {
         let Some(board) = weak_board.upgrade() else {
             return;
@@ -276,6 +282,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
             &retry_button_for_move,
             &show_answer_button_for_move,
         );
+        continuation_for_move.update(&session_for_move.borrow());
         if waiting_for_opponent {
             show_answer_button_for_move.set_sensitive(false);
         }
@@ -286,6 +293,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
     let progress_text_for_retry = progress_text.clone();
     let show_answer_button_weak = show_answer_button.downgrade();
     let move_list_for_retry = move_list.clone();
+    let continuation_for_retry = continuation.clone();
     retry_button.connect_clicked(move |retry_button| {
         let Some(board) = weak_board.upgrade() else {
             return;
@@ -294,6 +302,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
             return;
         }
 
+        continuation_for_retry.hide();
         let session = session_for_retry.borrow();
         board.set_position(session.position().clone());
         board.highlight_move(session.last_opponent_move());
@@ -317,6 +326,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
     let retry_button_weak = retry_button.downgrade();
     let move_list_for_answer = move_list.clone();
     let puzzle_id_for_answer = id.clone();
+    let continuation_for_answer = continuation.clone();
     show_answer_button.connect_clicked(move |show_answer_button| {
         let Some(board) = weak_board.upgrade() else {
             return;
@@ -330,7 +340,14 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
         };
 
         board.set_input_enabled(false);
-        play_answer_steps(&board, &move_list_for_answer, answer_steps);
+        continuation_for_answer.hide();
+        play_answer_steps(
+            &board,
+            &move_list_for_answer,
+            answer_steps,
+            &continuation_for_answer,
+            &session_for_answer,
+        );
         let rating_update = match history::record(
             &puzzle_id_for_answer,
             rating,
@@ -355,8 +372,14 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
         }
     });
 
-    let feedback_panel = adw::gtk::Frame::builder()
+    let feedback_scroll = adw::gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(adw::gtk::PolicyType::Never)
+        .vscrollbar_policy(adw::gtk::PolicyType::Automatic)
+        .propagate_natural_width(true)
         .child(&feedback_content)
+        .build();
+    let feedback_panel = adw::gtk::Frame::builder()
+        .child(&feedback_scroll)
         .width_request(280)
         .vexpand(true)
         .build();
@@ -396,8 +419,13 @@ fn play_answer_steps(
     board: &board::Board,
     move_list: &move_list::MoveList,
     steps: Vec<puzzle::AnswerStep>,
+    continuation: &continuation::Continuation,
+    session: &Rc<RefCell<puzzle::PuzzleSession>>,
 ) {
+    let count = steps.len();
     for (index, step) in steps.into_iter().enumerate() {
+        let continuation = continuation.clone();
+        let session = session.clone();
         let weak_board = board.downgrade();
         let move_list = move_list.clone();
         let delay =
@@ -409,6 +437,9 @@ fn play_answer_steps(
             board.set_position(step.position);
             board.highlight_move(step.played_move.chess_move);
             move_list.show_move(&step.played_move);
+            if index + 1 == count {
+                continuation.update(&session.borrow());
+            }
         });
     }
 }

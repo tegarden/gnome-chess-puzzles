@@ -7,8 +7,34 @@ use gtk::prelude::*;
 use crate::puzzle::{Color, NotatedMove};
 
 #[derive(Clone)]
+pub struct MoveColumns([gtk::SizeGroup; 3]);
+
+impl MoveColumns {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| {
+            gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal)
+        }))
+    }
+
+    pub fn attach_row(&self, grid: &gtk::Grid, row: i32, texts: [&str; 3]) -> [gtk::Label; 3] {
+        std::array::from_fn(|column| {
+            let label = gtk::Label::builder()
+                .label(texts[column])
+                .xalign(if column == 0 { 1.0 } else { 0.0 })
+                .hexpand(column != 0)
+                .build();
+            self.0[column].add_widget(&label);
+            grid.attach(&label, column as i32, row, 1, 1);
+            label
+        })
+    }
+}
+
+#[derive(Clone)]
 pub struct MoveList {
     grid: gtk::Grid,
+    columns: MoveColumns,
+    last_ply: Rc<Cell<usize>>,
     move_numbers: Rc<Vec<gtk::Label>>,
     white_moves: Rc<Vec<gtk::Label>>,
     black_moves: Rc<Vec<gtk::Label>>,
@@ -34,16 +60,12 @@ impl MoveList {
             .build();
         grid.attach(&header, 0, 0, 3, 1);
 
+        let columns = MoveColumns::new();
         let mut move_numbers = Vec::with_capacity(rows);
         let mut white_moves = Vec::with_capacity(rows);
         let mut black_moves = Vec::with_capacity(rows);
         for row in 0..rows {
-            let number = gtk::Label::builder().xalign(1.0).build();
-            let white = move_label();
-            let black = move_label();
-            grid.attach(&number, 0, row as i32 + 1, 1, 1);
-            grid.attach(&white, 1, row as i32 + 1, 1, 1);
-            grid.attach(&black, 2, row as i32 + 1, 1, 1);
+            let [number, white, black] = columns.attach_row(&grid, row as i32 + 1, ["", "", ""]);
             move_numbers.push(number);
             white_moves.push(white);
             black_moves.push(black);
@@ -56,6 +78,8 @@ impl MoveList {
 
         Self {
             grid,
+            columns,
+            last_ply: Rc::new(Cell::new(0)),
             move_numbers: Rc::new(move_numbers),
             white_moves: Rc::new(white_moves),
             black_moves: Rc::new(black_moves),
@@ -68,7 +92,16 @@ impl MoveList {
         &self.grid
     }
 
+    pub fn columns(&self) -> MoveColumns {
+        self.columns.clone()
+    }
+
+    pub fn continuation_number(&self) -> usize {
+        row_for_ply(self.last_ply.get() + 1, self.setup_color) + 1
+    }
+
     pub fn show_move(&self, played_move: &NotatedMove) {
+        self.last_ply.set(played_move.ply);
         let row = row_for_ply(played_move.ply, self.setup_color);
         self.label_for(played_move)
             .set_label(&played_move.algebraic);
@@ -89,6 +122,7 @@ impl MoveList {
         let Some(ply) = self.incorrect_ply.take() else {
             return;
         };
+        self.last_ply.set(ply.saturating_sub(1));
         let row = row_for_ply(ply, self.setup_color);
         let labels = if move_color(ply, self.setup_color) == Color::White {
             &self.white_moves
@@ -108,10 +142,6 @@ impl MoveList {
             Color::Black => &self.black_moves[row],
         }
     }
-}
-
-fn move_label() -> gtk::Label {
-    gtk::Label::builder().xalign(0.0).hexpand(true).build()
 }
 
 fn opposite(color: Color) -> Color {

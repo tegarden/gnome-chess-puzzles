@@ -11,18 +11,35 @@ The application currently provides:
 - automatic playback of the opponent's moves;
 - retry and answer-reveal flows for incorrect moves;
 - a move list and visual feedback for the current attempt;
+- Stockfish evaluation and a continuation after mistakes or non-checkmate endings;
 - local history, adaptive puzzle selection, and player ratings; and
 - a self-contained, compressed puzzle catalogue for offline use.
 
-There is no chess-engine or network dependency at runtime. Puzzle solutions
-come from the bundled Lichess puzzle data, making play deterministic and
-allowing the Flatpak to operate without network or broad filesystem access.
+Puzzle solutions come from the bundled Lichess puzzle data. Stockfish supplies
+optional post-move analysis; it does not judge puzzle answers or change ratings.
+The Flatpak includes the engine and its evaluation networks and operates without
+network or broad filesystem access.
 
 ## Building and running
 
 The application is built with Meson, which invokes Cargo for the Rust build.
 It requires GTK 4 and libadwaita development files in addition to the Rust
-toolchain.
+toolchain. Native continuation analysis needs a Stockfish executable. Install
+it with your distribution’s package manager, or place a native Stockfish binary
+(with its evaluation networks embedded) beside the built application:
+
+```sh
+cp /path/to/stockfish build/stockfish
+chmod +x build/stockfish
+```
+
+The app first looks beside its own executable, then for `/app/bin/stockfish`,
+`/usr/games/stockfish`, and `stockfish` on `PATH`. This works regardless of the
+shell’s working directory. Set `GCP_STOCKFISH` to an executable path to override
+discovery. Meson builds the application only; it does not download Stockfish.
+Keep the engine’s license and corresponding source when redistributing it.
+If the engine is missing or fails, puzzles remain playable and the section
+reports “Analysis unavailable”.
 
 ```sh
 meson setup build --buildtype=debug
@@ -136,6 +153,75 @@ The session is the authoritative state machine for progress, notation, retry
 state, and completion. The UI reflects that state instead of independently
 inferring whether a puzzle has been solved.
 
+### Continuation analysis and engine choice
+
+Below Moves, Continuation appears after an incorrect move or when a puzzle
+finishes without checkmate, including after Show Answer playback. It evaluates
+the displayed position (the position **after** a mistake), and hides on Retry or
+when a new puzzle is loaded. Successful checkmates do not need a continuation.
+
+The score is in pawn units from White’s perspective: positive favors White and
+negative favors Black. A rounded evaluation bar shows White’s share on the
+left and Black’s on the right, using a smooth bounded scale rather than a win
+probability. The signed score sits on the leading side’s segment without a unit
+suffix: black text at the left for White, white text at the right for Black
+(and black text at the left for an equal score); space is reserved for readability even at large advantages. Forced
+mates show +M or −M with the distance, with a descriptive tooltip. The aligned move columns show one best line of up to
+five numbered rows, starting with the actual side to move. A White-first line
+contains five moves per side; a Black-first line contains five Black moves
+and four White moves. Move numbers continue from the Moves list. A Black-first line shows “...” in
+the White column before the Black move. Lines end
+early at game over; drawn terminal positions show a draw and no continuation.
+These are bounded engine estimates, not a proof of optimal play.
+
+We chose **Stockfish as a bundled subprocess with a small direct UCI adapter**:
+
+| Approach | Assessment |
+| --- | --- |
+| Stockfish plus the Rust `stockfish` crate | Still needs a separate executable. The wrapper is useful for general engine interaction, but this feature also needs explicit cancellation, deadlines, and score/PV handling. |
+| Rust-only Pleco / `pleco_engine` | Pleco separates its board library from its engine. Integrating it would add another chess representation alongside `shakmaty` and tie analysis to that engine implementation. |
+| Stockfish plus direct UCI (chosen) | Keeps the established rules model, uses the upstream engine, and needs no new Rust dependencies. The adapter owns the small protocol subset and its tests. |
+| Remote analysis or a new custom engine | Remote analysis would break offline operation; developing a reliable tactical engine would substantially expand this application’s scope. |
+
+References: [Stockfish](https://github.com/official-stockfish/Stockfish),
+[`stockfish` crate API](https://docs.rs/stockfish/0.2.11/stockfish/struct.Stockfish.html),
+and [Pleco](https://github.com/pleco-rs/Pleco).
+
+`src/analysis.rs` runs the UCI handshake and searches on a worker thread using
+one engine thread and 32 MiB of hash memory. Each search gets one second, with a
+ten-second deadline for the whole request. Short principal variations are
+extended by searching their final position until five numbered rows or game
+over (ten half-moves when White starts, nine when Black starts).
+`shakmaty` validates each move and produces SAN. Retry, replacement, and widget
+destruction cancel the request; stale results cannot repopulate the section.
+The child is killed and reaped on completion, cancellation, timeout, or error.
+`src/continuation.rs` presents results on the GTK main thread.
+
+The Flatpak pins Stockfish **17.1**, its source archive, and both NNUE networks
+with SHA-256 checksums. It builds a portable `general-64` executable with the
+networks embedded, so no runtime download is necessary. This adds roughly
+75 MiB of uncompressed network data. Upgrading the engine requires updating the
+source and network pins together. Native builds use the installed engine version.
+
+Stockfish is GPL-3.0-or-later, matching this application’s license. The Flatpak
+ships its license, authors, and exact upstream source archive under
+`/app/share/licenses/stockfish/`. The manifest records the exact network inputs
+and build command; the networks are embedded in the distributed executable.
+Distributors should retain these source and license materials. See the
+[upstream distribution requirements](https://github.com/official-stockfish/Stockfish#the-license).
+
+To run the real-engine integration tests in addition to the normal unit suite:
+
+```sh
+GCP_STOCKFISH=/path/to/stockfish cargo test analysis::tests -- --ignored
+```
+
+With a GTK display available, verify presentation and cancellation with:
+
+```sh
+GCP_STOCKFISH=/path/to/stockfish cargo test continuation::tests -- --ignored --test-threads=1
+```
+
 ### Puzzle catalogue and selection
 
 The bundled catalogue is `data/puzzles.sqlite.zst`. On first use, or when the
@@ -190,6 +276,8 @@ the Flatpak or installation data.
 - `src/history.rs` contains history persistence, rating calculation, and the
   history window.
 - `src/move_list.rs` renders move notation for the active puzzle.
+- `src/analysis.rs` owns Stockfish process communication and analysis.
+- `src/continuation.rs` displays cancellable continuation results.
 - `data/` contains desktop metadata, artwork, the compressed catalogue, and its
   generation tools.
 - `build-aux/` contains Meson/Cargo integration and Flatpak build helpers.
