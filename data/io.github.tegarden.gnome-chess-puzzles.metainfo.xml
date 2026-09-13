@@ -19,6 +19,15 @@
   <url type="homepage">https://github.com/tegarden/gnome-chess-puzzles</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.1" date="2026-09-13">
+      <description>
+        <ul>
+          <li>Precompute the correct answer's continuation while solving a puzzle for use after solving or revealing the answer.</li>
+          <li>Use a linear evaluation bar scale with capped numeric scores and mate-distance indicators.</li>
+          <li>Add evenly rendered quarter marks to make the evaluation bar easier to read.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-09-13">
       <description>
         <ul>
