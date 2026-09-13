@@ -59,6 +59,15 @@ impl EvaluationBar {
             cr.set_source_rgba(0.5, 0.5, 0.5, 0.5);
             cr.set_line_width(1.0);
             let _ = cr.stroke();
+            cr.set_line_width(2.0);
+            for fraction in [0.25, 0.5, 0.75] {
+                // Align the edges of each two-pixel mark to whole pixels so
+                // antialiasing does not give the marks different intensities.
+                let x = (w * fraction).round();
+                cr.move_to(x, 0.5);
+                cr.line_to(x, h - 0.5);
+            }
+            let _ = cr.stroke();
         });
         Self {
             widget,
