@@ -224,6 +224,9 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
         let waiting_for_opponent = match outcome {
             puzzle::MoveOutcome::Incorrect { user_move } => {
                 move_list_for_move.show_incorrect_move(&user_move);
+                if let Some(square) = session_for_move.borrow().incorrect_move_hint() {
+                    board.blink_hint(square);
+                }
                 board.set_input_enabled(false);
                 false
             }
@@ -302,6 +305,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
             return;
         }
 
+        board.clear_hint();
         continuation_for_retry.hide();
         let session = session_for_retry.borrow();
         board.set_position(session.position().clone());
@@ -340,6 +344,7 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
         };
 
         board.set_input_enabled(false);
+        board.clear_hint();
         continuation_for_answer.hide();
         play_answer_steps(
             &board,

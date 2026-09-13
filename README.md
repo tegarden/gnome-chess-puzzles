@@ -145,7 +145,10 @@ implementation while keeping application-specific puzzle behavior in
 A session applies the first move in the supplied puzzle line as the setup move,
 then alternates between the user's expected moves and automatic opponent moves.
 User moves are checked against the stored solution line rather than evaluated
-by an engine. After an incorrect move, the position can be restored for a
+by an engine. After an incorrect move, the expected piece’s starting square
+blinks in the success-border green: one second on, one second in its normal
+board color. This also marks the now-empty origin when the right piece was
+moved to the wrong destination. Retry and Show Answer clear the hint. After an incorrect move, the position can be restored for a
 retry, but the mistake remains part of the final result. Revealing the answer
 plays the remaining solution and records an unsuccessful result.
 

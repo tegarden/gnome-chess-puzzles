@@ -122,6 +122,16 @@ impl PuzzleSession {
         self.progress
     }
 
+    pub fn incorrect_move_hint(&self) -> Option<super::Square> {
+        (self.progress == Progress::Incorrect)
+            .then(|| {
+                self.solution
+                    .get(self.next_move)
+                    .map(|chess_move| chess_move.from)
+            })
+            .flatten()
+    }
+
     pub fn continuation_visible(&self) -> bool {
         self.progress == Progress::Incorrect
             || (self.progress.terminal_state().is_some() && !self.position.is_checkmate())
@@ -305,6 +315,26 @@ mod tests {
                 .collect(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn incorrect_hint_marks_expected_origin_and_clears_on_retry_or_answer() {
+        let expected = ChessMove::from_uci("g1f3").unwrap();
+        for wrong in ["b1c3", "g1h3"] {
+            let mut session = session(&["g1f3"]);
+            assert_eq!(session.incorrect_move_hint(), None);
+            session
+                .play_user_move(ChessMove::from_uci(wrong).unwrap())
+                .unwrap();
+            assert_eq!(session.incorrect_move_hint(), Some(expected.from));
+            assert!(session.retry());
+            assert_eq!(session.incorrect_move_hint(), None);
+            session
+                .play_user_move(ChessMove::from_uci(wrong).unwrap())
+                .unwrap();
+            session.show_answer().unwrap();
+            assert_eq!(session.incorrect_move_hint(), None);
+        }
     }
 
     #[test]

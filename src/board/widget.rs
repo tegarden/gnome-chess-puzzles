@@ -57,6 +57,9 @@ mod imp {
         pub(super) user_move_handlers: RefCell<Vec<Box<dyn Fn(ChessMove)>>>,
         pub(super) highlights: RefCell<Highlights>,
         pub(super) textures: PieceTextures,
+        pub(super) hint_square: Cell<Option<Square>>,
+        pub(super) hint_visible: Cell<bool>,
+        pub(super) hint_timer: RefCell<Option<glib::SourceId>>,
     }
 
     #[glib::object_subclass]
@@ -66,7 +69,13 @@ mod imp {
         type ParentType = gtk::Widget;
     }
 
-    impl ObjectImpl for Board {}
+    impl ObjectImpl for Board {
+        fn dispose(&self) {
+            if let Some(timer) = self.hint_timer.borrow_mut().take() {
+                timer.remove();
+            }
+        }
+    }
 
     impl WidgetImpl for Board {
         fn measure(&self, _orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
@@ -82,6 +91,7 @@ mod imp {
             let frame = self.border_state.get().color();
             let light_square = gdk::RGBA::new(0.93, 0.93, 0.92, 1.0);
             let dark_square = gdk::RGBA::new(0.73, 0.75, 0.72, 1.0);
+            let hint_color = BorderState::Succeeded.color();
             let highlighted_square = gdk::RGBA::new(0.96, 0.76, 0.18, 1.0);
 
             snapshot.append_color(
@@ -99,7 +109,15 @@ mod imp {
             let highlights = self.highlights.borrow();
             for row in 0..8 {
                 for file in 0..8 {
-                    let color = if highlights.contains_display(file, row, perspective) {
+                    let is_hint = self.hint_square.get().is_some_and(|square| {
+                        display_coordinates(square.file(), square.rank(), perspective)
+                            == (file, row)
+                    });
+                    // The off phase restores the square's board color, even when it
+                    // is also the origin of the user's incorrect move.
+                    let color = if is_hint && self.hint_visible.get() {
+                        &hint_color
+                    } else if !is_hint && highlights.contains_display(file, row, perspective) {
                         &highlighted_square
                     } else if (row + file) % 2 == 0 {
                         &light_square
@@ -191,6 +209,33 @@ impl Board {
 
     pub fn clear_highlights(&self) {
         self.imp().highlights.borrow_mut().clear();
+        self.queue_draw();
+    }
+
+    pub fn blink_hint(&self, square: Square) {
+        self.clear_hint();
+        self.imp().hint_square.set(Some(square));
+        self.imp().hint_visible.set(true);
+        self.queue_draw();
+        let weak_board = self.downgrade();
+        let timer = glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+            let Some(board) = weak_board.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let state = board.imp();
+            state.hint_visible.set(!state.hint_visible.get());
+            board.queue_draw();
+            glib::ControlFlow::Continue
+        });
+        self.imp().hint_timer.replace(Some(timer));
+    }
+
+    pub fn clear_hint(&self) {
+        if let Some(timer) = self.imp().hint_timer.borrow_mut().take() {
+            timer.remove();
+        }
+        self.imp().hint_square.set(None);
+        self.imp().hint_visible.set(false);
         self.queue_draw();
     }
 
@@ -515,6 +560,42 @@ fn append_piece(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires GTK display; run with --test-threads=1"]
+    fn hint_blinks_and_cleans_up_its_timer() {
+        adw::init().unwrap();
+        let board = Board::new(
+            Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap(),
+            Color::White,
+        );
+        let square = ChessMove::from_uci("g1f3").unwrap().from;
+        let tick = || {
+            let main_loop = glib::MainLoop::new(None, false);
+            let finish = main_loop.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1100), move || {
+                finish.quit()
+            });
+            main_loop.run();
+        };
+        board.blink_hint(square);
+        assert_eq!(board.imp().hint_square.get(), Some(square));
+        assert!(board.imp().hint_visible.get());
+        tick();
+        assert!(!board.imp().hint_visible.get());
+        tick();
+        assert!(board.imp().hint_visible.get());
+        board.clear_hint();
+        tick();
+        assert_eq!(board.imp().hint_square.get(), None);
+        assert!(board.imp().hint_timer.borrow().is_none());
+        assert!(!board.imp().hint_visible.get());
+        board.blink_hint(square);
+        let weak_board = board.downgrade();
+        drop(board);
+        assert!(weak_board.upgrade().is_none());
+        tick();
+    }
 
     #[test]
     fn white_has_rank_one_at_bottom() {
