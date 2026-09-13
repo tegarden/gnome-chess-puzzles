@@ -82,7 +82,7 @@ fn build_ui(application: &adw::Application) {
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&header_bar);
     let current_puzzle_id = Rc::new(RefCell::new(None));
-    match load_puzzle_view(None) {
+    match load_puzzle_view(None, &new_puzzle_button) {
         Ok(loaded) => {
             current_puzzle_id.replace(Some(loaded.id));
             toolbar_view.set_content(Some(&loaded.widget));
@@ -92,12 +92,12 @@ fn build_ui(application: &adw::Application) {
 
     let weak_toolbar_view = toolbar_view.downgrade();
     let current_puzzle_id_for_button = Rc::clone(&current_puzzle_id);
-    new_puzzle_button.connect_clicked(move |_| {
+    new_puzzle_button.connect_clicked(move |button| {
         let Some(toolbar_view) = weak_toolbar_view.upgrade() else {
             return;
         };
         let current_id = current_puzzle_id_for_button.borrow().clone();
-        match load_puzzle_view(current_id.as_deref()) {
+        match load_puzzle_view(current_id.as_deref(), button) {
             Ok(loaded) => {
                 current_puzzle_id_for_button.replace(Some(loaded.id));
                 toolbar_view.set_content(Some(&loaded.widget));
@@ -116,7 +116,10 @@ struct LoadedPuzzleView {
     widget: adw::gtk::Box,
 }
 
-fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView, String> {
+fn load_puzzle_view(
+    excluded_puzzle_id: Option<&str>,
+    new_puzzle_button: &adw::gtk::Button,
+) -> Result<LoadedPuzzleView, String> {
     let mut selection = history::puzzle_selection_state().map_err(|error| error.to_string())?;
     if let Some(puzzle_id) = excluded_puzzle_id {
         selection.completed_puzzle_ids.insert(puzzle_id.to_owned());
@@ -139,6 +142,12 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
     let setup_notated_move = session.setup_move().clone();
     let board = board::Board::new(board_initial_position, user_color);
     board.set_input_enabled(false);
+    let weak_new_puzzle_button = new_puzzle_button.downgrade();
+    board.connect_new_puzzle(move || {
+        if let Some(button) = weak_new_puzzle_button.upgrade() {
+            button.emit_clicked();
+        }
+    });
     let session = Rc::new(RefCell::new(session));
 
     let heading = adw::gtk::Label::builder()
@@ -284,6 +293,13 @@ fn load_puzzle_view(excluded_puzzle_id: Option<&str>) -> Result<LoadedPuzzleView
             &progress_text_for_move,
             &retry_button_for_move,
             &show_answer_button_for_move,
+        );
+        board.set_new_puzzle_enabled(
+            session_for_move
+                .borrow()
+                .progress()
+                .terminal_state()
+                .is_some(),
         );
         continuation_for_move.update(&session_for_move.borrow());
         if waiting_for_opponent {
@@ -443,6 +459,7 @@ fn play_answer_steps(
             board.highlight_move(step.played_move.chess_move);
             move_list.show_move(&step.played_move);
             if index + 1 == count {
+                board.set_new_puzzle_enabled(true);
                 continuation.update(&session.borrow());
             }
         });

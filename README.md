@@ -154,7 +154,10 @@ plays the remaining solution and records an unsuccessful result.
 
 The session is the authoritative state machine for progress, notation, retry
 state, and completion. The UI reflects that state instead of independently
-inferring whether a puzzle has been solved.
+inferring whether a puzzle has been solved. Once a puzzle is complete (after
+playback when revealing an answer), clicking anywhere on the board starts a
+new puzzle, just like the New Puzzle button. Incorrect attempts still require
+Retry or Show Answer.
 
 ### Continuation analysis and engine choice
 

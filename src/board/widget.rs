@@ -53,6 +53,8 @@ mod imp {
         pub(super) position: RefCell<Option<Position>>,
         pub(super) perspective: Cell<Option<Color>>,
         pub(super) input_enabled: Cell<bool>,
+        pub(super) new_puzzle_enabled: Cell<bool>,
+        pub(super) new_puzzle_handlers: RefCell<Vec<Box<dyn Fn()>>>,
         pub(super) border_state: Cell<BorderState>,
         pub(super) user_move_handlers: RefCell<Vec<Box<dyn Fn(ChessMove)>>>,
         pub(super) highlights: RefCell<Highlights>,
@@ -256,7 +258,26 @@ impl Board {
             .push(Box::new(handler));
     }
 
+    pub fn set_new_puzzle_enabled(&self, enabled: bool) {
+        self.imp().new_puzzle_enabled.set(enabled);
+        self.set_cursor_from_name(enabled.then_some("pointer"));
+        self.set_tooltip_text(enabled.then_some("Click to start a new puzzle"));
+    }
+
+    pub fn connect_new_puzzle<F: Fn() + 'static>(&self, handler: F) {
+        self.imp()
+            .new_puzzle_handlers
+            .borrow_mut()
+            .push(Box::new(handler));
+    }
+
     fn handle_click(&self, x: f32, y: f32) {
+        if self.imp().new_puzzle_enabled.get() {
+            for handler in self.imp().new_puzzle_handlers.borrow().iter() {
+                handler();
+            }
+            return;
+        }
         if !self.imp().input_enabled.get() {
             return;
         }
@@ -560,6 +581,29 @@ fn append_piece(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires GTK display; run with --test-threads=1"]
+    fn completed_board_clicks_request_a_new_puzzle_only_when_enabled() {
+        adw::init().unwrap();
+        let board = Board::new(
+            Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap(),
+            Color::White,
+        );
+        let requests = std::rc::Rc::new(Cell::new(0));
+        let received = requests.clone();
+        board.connect_new_puzzle(move || received.set(received.get() + 1));
+        board.handle_click(0.0, 0.0);
+        board.set_input_enabled(false);
+        board.handle_click(0.0, 0.0);
+        assert_eq!(requests.get(), 0);
+        board.set_new_puzzle_enabled(true);
+        board.handle_click(0.0, 0.0);
+        assert_eq!(requests.get(), 1);
+        board.set_new_puzzle_enabled(false);
+        board.handle_click(0.0, 0.0);
+        assert_eq!(requests.get(), 1);
+    }
 
     #[test]
     #[ignore = "requires GTK display; run with --test-threads=1"]
