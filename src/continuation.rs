@@ -17,6 +17,36 @@ impl Drop for Request {
     }
 }
 
+// The solution analysis survives hiding the panel, retries, and answer playback.
+struct AnalysisJob {
+    _request: Request,
+    receiver: mpsc::Receiver<Result<crate::analysis::Analysis, String>>,
+    result: Option<Result<crate::analysis::Analysis, String>>,
+}
+
+impl AnalysisJob {
+    fn new(position: crate::puzzle::Position) -> Self {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (tx, receiver) = mpsc::channel();
+        let worker_cancelled = cancelled.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::analysis::analyze(position, worker_cancelled));
+        });
+        Self {
+            _request: Request(cancelled),
+            receiver,
+            result: None,
+        }
+    }
+
+    fn poll(&mut self) -> Result<Result<crate::analysis::Analysis, String>, mpsc::TryRecvError> {
+        if self.result.is_none() {
+            self.result = Some(self.receiver.try_recv()?);
+        }
+        Ok(self.result.as_ref().unwrap().clone())
+    }
+}
+
 #[derive(Clone)]
 pub struct Continuation {
     widget: gtk::Box,
@@ -26,10 +56,11 @@ pub struct Continuation {
     evaluation_bar: Rc<crate::evaluation_bar::EvaluationBar>,
     grid: gtk::Grid,
     request: Rc<RefCell<Option<Request>>>,
+    answer: Option<Rc<RefCell<AnalysisJob>>>,
 }
 
 impl Continuation {
-    pub fn new(move_list: &crate::move_list::MoveList) -> Self {
+    pub fn new(move_list: &crate::move_list::MoveList, session: &PuzzleSession) -> Self {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.set_margin_top(24);
         widget.set_visible(false);
@@ -58,6 +89,11 @@ impl Continuation {
             evaluation_bar,
             grid,
             request: Rc::new(RefCell::new(None)),
+            answer: (!session.answer_position().is_checkmate()).then(|| {
+                Rc::new(RefCell::new(AnalysisJob::new(
+                    session.answer_position().clone(),
+                )))
+            }),
         }
     }
 
@@ -86,12 +122,13 @@ impl Continuation {
         ));
         let cancelled = Arc::new(AtomicBool::new(false));
         self.request.replace(Some(Request(cancelled.clone())));
-        let position = session.position().clone();
-        let (tx, rx) = mpsc::channel();
-        let worker_cancelled = cancelled.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(crate::analysis::analyze(position, worker_cancelled));
-        });
+        let job = if session.progress().terminal_state().is_some() {
+            self.answer
+                .clone()
+                .expect("non-mating solution has precomputed analysis")
+        } else {
+            Rc::new(RefCell::new(AnalysisJob::new(session.position().clone())))
+        };
         let first_number = self.move_list.continuation_number();
         let columns = self.move_list.columns();
         let evaluation_bar = Rc::downgrade(&self.evaluation_bar);
@@ -106,7 +143,7 @@ impl Continuation {
                 cancelled.store(true, Ordering::Relaxed);
                 return glib::ControlFlow::Break;
             };
-            match rx.try_recv() {
+            match job.borrow_mut().poll() {
                 Ok(Ok(result)) => {
                     evaluation.set_label(&result.evaluation);
                     if let (Some(bar), Some(stack)) =
@@ -160,6 +197,30 @@ mod tests {
     use crate::puzzle::{ChessMove, Position};
     use std::time::Instant;
 
+    #[test]
+    fn completed_analysis_is_reused_and_cancelled_on_drop() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (tx, receiver) = mpsc::channel();
+        let mut job = AnalysisJob {
+            _request: Request(cancelled.clone()),
+            receiver,
+            result: None,
+        };
+        assert!(matches!(job.poll(), Err(mpsc::TryRecvError::Empty)));
+        tx.send(Ok(crate::analysis::Analysis {
+            score: crate::analysis::Score::Cp(0),
+            evaluation: "Draw".into(),
+            moves: vec![],
+        }))
+        .unwrap();
+        drop(tx);
+        for _ in 0..2 {
+            assert_eq!(job.poll().unwrap().unwrap().evaluation, "Draw");
+        }
+        drop(job);
+        assert!(cancelled.load(Ordering::Relaxed));
+    }
+
     fn drain_for(duration: Duration) {
         let until = Instant::now() + duration;
         let context = glib::MainContext::default();
@@ -182,8 +243,10 @@ mod tests {
         )
         .unwrap();
         let moves = crate::move_list::MoveList::new(Color::White, session.total_plies());
-        let continuation = Continuation::new(&moves);
+        let continuation = Continuation::new(&moves, &session);
         assert!(!continuation.widget.is_visible());
+        let answer_job = continuation.answer.as_ref().unwrap().clone();
+        let answer_cancelled = answer_job.borrow()._request.0.clone();
         moves.show_move(session.setup_move());
         let outcome = session
             .play_user_move(ChessMove::from_uci("b1c3").unwrap())
@@ -260,6 +323,12 @@ mod tests {
         assert!(session.retry());
         continuation.hide();
         assert!(cancelled.load(Ordering::Relaxed));
+        assert!(!answer_cancelled.load(Ordering::Relaxed));
+        assert!(Rc::ptr_eq(
+            &answer_job,
+            continuation.answer.as_ref().unwrap()
+        ));
+        drop(answer_job);
         drain_for(Duration::from_millis(200));
         assert!(!continuation.widget.is_visible());
         assert_eq!(continuation.evaluation.label(), "Analyzing…");
@@ -270,6 +339,7 @@ mod tests {
         let cancelled = continuation.request.borrow().as_ref().unwrap().0.clone();
         window.close();
         drop(continuation);
+        assert!(answer_cancelled.load(Ordering::Relaxed));
         assert!(cancelled.load(Ordering::Relaxed));
         drain_for(Duration::from_millis(100));
     }

@@ -174,7 +174,7 @@ fn load_puzzle_view(
     feedback_content.append(&heading);
     feedback_content.append(&side_to_move);
     feedback_content.append(move_list.widget());
-    let continuation = continuation::Continuation::new(&move_list);
+    let continuation = continuation::Continuation::new(&move_list, &session.borrow());
     feedback_content.append(continuation.widget());
 
     let feedback_spacer = adw::gtk::Box::new(adw::gtk::Orientation::Vertical, 0);

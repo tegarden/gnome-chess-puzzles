@@ -70,6 +70,7 @@ pub struct AnswerStep {
 
 pub struct PuzzleSession {
     position: Position,
+    answer_position: Position,
     solution: Vec<ChessMove>,
     next_move: usize,
     made_mistake: bool,
@@ -102,7 +103,15 @@ impl PuzzleSession {
             .apply_move(setup_move.chess_move)
             .map_err(|error| SessionError(format!("could not apply setup move: {error}")))?;
 
+        let mut answer_position = initial_position.clone();
+        for chess_move in &solution {
+            answer_position
+                .apply_move(*chess_move)
+                .map_err(|error| SessionError(format!("could not apply solution move: {error}")))?;
+        }
+
         Ok(Self {
+            answer_position,
             position: initial_position,
             solution,
             next_move: 0,
@@ -116,6 +125,10 @@ impl PuzzleSession {
 
     pub fn position(&self) -> &Position {
         &self.position
+    }
+
+    pub fn answer_position(&self) -> &Position {
+        &self.answer_position
     }
 
     pub fn progress(&self) -> Progress {
@@ -340,6 +353,7 @@ mod tests {
     #[test]
     fn correct_moves_apply_the_opponent_reply_and_complete_the_puzzle() {
         let mut session = session(&["g1f3", "b8c6", "d2d4"]);
+        let answer = session.answer_position().fen();
 
         let outcome = session
             .play_user_move(ChessMove::from_uci("g1f3").unwrap())
@@ -369,6 +383,24 @@ mod tests {
             session.progress(),
             Progress::Complete(TerminalState::Succeeded)
         );
+        assert_eq!(session.position().fen(), answer);
+    }
+
+    #[test]
+    fn answer_position_is_ready_before_play_and_survives_retry_and_reveal() {
+        let mut puzzle = session(&["g1f3", "b8c6", "d2d4"]);
+        let answer = puzzle.answer_position().fen();
+        assert_ne!(puzzle.position().fen(), answer);
+        puzzle
+            .play_user_move(ChessMove::from_uci("g1f3").unwrap())
+            .unwrap();
+        puzzle
+            .play_user_move(ChessMove::from_uci("a2a3").unwrap())
+            .unwrap();
+        assert_eq!(puzzle.answer_position().fen(), answer);
+        assert!(puzzle.retry());
+        puzzle.show_answer().unwrap();
+        assert_eq!(puzzle.position().fen(), answer);
     }
 
     #[test]

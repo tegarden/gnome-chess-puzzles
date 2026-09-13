@@ -57,7 +57,7 @@ impl Score {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Analysis {
     pub evaluation: String,
     pub score: Score,
