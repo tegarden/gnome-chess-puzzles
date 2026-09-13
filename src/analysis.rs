@@ -33,16 +33,18 @@ impl Score {
     }
 
     pub fn white_fraction(self) -> f64 {
-        match self {
-            Self::Cp(cp) => 0.5 + 0.5 * (cp as f64 / 600.0).tanh(),
+        let split = match self {
+            Self::Cp(cp) => (cp as f64 / 100.0).clamp(-9.5, 9.5),
             Self::Mate(moves) => {
                 if moves > 0 {
-                    1.0
+                    (10.0 - 0.1 * moves as f64).max(9.5)
                 } else {
-                    0.0
+                    (-10.0 + 0.1 * (moves as f64).abs()).min(-9.5)
                 }
             }
-        }
+        };
+        // Map the split on the [-10, 10] axis to the white share of the bar.
+        (split + 10.0) / 20.0
     }
 
     pub fn label(&self, turn: Color) -> String {
@@ -275,6 +277,39 @@ pub fn analyze(mut position: Position, cancelled: Arc<AtomicBool>) -> Result<Ana
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_fraction_is_linear_and_caps_numeric_scores() {
+        for (cp, expected) in [
+            (i32::MIN, 0.025),
+            (-950, 0.025),
+            (-500, 0.25),
+            (0, 0.5),
+            (500, 0.75),
+            (950, 0.975),
+            (i32::MAX, 0.975),
+        ] {
+            assert!((Score::Cp(cp).white_fraction() - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn bar_fraction_places_mates_at_the_ends_by_distance() {
+        for (moves, expected) in [
+            (0, 0.0),
+            (-1, 0.005),
+            (-2, 0.01),
+            (-5, 0.025),
+            (-20, 0.025),
+            (1, 0.995),
+            (2, 0.99),
+            (5, 0.975),
+            (20, 0.975),
+        ] {
+            assert!((Score::Mate(moves).white_fraction() - expected).abs() < 1e-12);
+        }
+    }
+
     #[test]
     fn parses_only_complete_principal_variations() {
         assert_eq!(

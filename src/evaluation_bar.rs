@@ -28,7 +28,6 @@ impl EvaluationBar {
         widget.set_margin_bottom(10);
         let fraction = Rc::new(Cell::new(0.5));
         let value = fraction.clone();
-        let weak_label = label.downgrade();
         background.set_draw_func(move |_, cr, width, height| {
             let (w, h) = (width as f64, height as f64);
             if w < 2.0 || h < 2.0 {
@@ -46,14 +45,7 @@ impl EvaluationBar {
             cr.clip_preserve();
             cr.set_source_rgb(1.0, 1.0, 1.0);
             let _ = cr.fill();
-            // Keep both segments visible and wide enough for a readable score.
-            let reserve = weak_label
-                .upgrade()
-                .map_or(60.0, |label| {
-                    label.measure(gtk::Orientation::Horizontal, -1).1 as f64 + 4.0
-                })
-                .min(w / 2.0);
-            let split = (w * value.get()).clamp(reserve, w - reserve);
+            let split = w * value.get();
             cr.rectangle(split, 0.0, w - split, h);
             cr.set_source_rgb(0.06, 0.06, 0.06);
             let _ = cr.fill();
