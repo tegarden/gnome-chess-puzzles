@@ -183,9 +183,9 @@ impl Board {
 
         let click = gtk::GestureClick::new();
         let weak_board = board.downgrade();
-        click.connect_pressed(move |_, _, x, y| {
+        click.connect_pressed(move |_, n_press, x, y| {
             if let Some(board) = weak_board.upgrade() {
-                board.handle_click(x as f32, y as f32);
+                board.handle_click(n_press, x as f32, y as f32);
             }
         });
         board.add_controller(click);
@@ -296,7 +296,12 @@ impl Board {
             .push(Box::new(handler));
     }
 
-    fn handle_click(&self, x: f32, y: f32) {
+    fn handle_click(&self, n_press: i32, x: f32, y: f32) {
+        // A second press can arrive after the first press finished a move.
+        // Require a fresh click before acting on the resulting puzzle state.
+        if n_press != 1 && (self.imp().retry_enabled.get() || self.imp().new_puzzle_enabled.get()) {
+            return;
+        }
         if self.imp().retry_enabled.get() {
             for handler in self.imp().retry_handlers.borrow().iter() {
                 handler();
@@ -624,15 +629,48 @@ mod tests {
         let requests = std::rc::Rc::new(Cell::new(0));
         let received = requests.clone();
         board.connect_new_puzzle(move || received.set(received.get() + 1));
-        board.handle_click(0.0, 0.0);
+        board.handle_click(1, 0.0, 0.0);
         board.set_input_enabled(false);
-        board.handle_click(0.0, 0.0);
+        board.handle_click(1, 0.0, 0.0);
         assert_eq!(requests.get(), 0);
         board.set_new_puzzle_enabled(true);
-        board.handle_click(0.0, 0.0);
+        board.handle_click(2, 0.0, 0.0);
+        board.handle_click(3, 0.0, 0.0);
+        assert_eq!(requests.get(), 0);
+        board.handle_click(1, 0.0, 0.0);
         assert_eq!(requests.get(), 1);
         board.set_new_puzzle_enabled(false);
-        board.handle_click(0.0, 0.0);
+        board.handle_click(1, 0.0, 0.0);
+        assert_eq!(requests.get(), 1);
+    }
+
+    #[test]
+    #[ignore = "requires GTK display; run with --test-threads=1"]
+    fn retry_requires_a_fresh_click_after_a_mistake() {
+        adw::init().unwrap();
+        let board = Board::new(
+            Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap(),
+            Color::White,
+        );
+        let requests = std::rc::Rc::new(Cell::new(0));
+        let received = requests.clone();
+        let weak_board = board.downgrade();
+        board.connect_retry(move || {
+            received.set(received.get() + 1);
+            let board = weak_board.upgrade().unwrap();
+            board.set_retry_enabled(false);
+            board.set_input_enabled(true);
+        });
+        board.set_input_enabled(false);
+        board.handle_click(1, 0.0, 0.0);
+        assert_eq!(requests.get(), 0);
+        board.set_retry_enabled(true);
+        board.handle_click(2, 0.0, 0.0);
+        board.handle_click(3, 0.0, 0.0);
+        assert_eq!(requests.get(), 0);
+        board.handle_click(1, 0.0, 0.0);
+        assert_eq!(requests.get(), 1);
+        board.handle_click(1, 0.0, 0.0);
         assert_eq!(requests.get(), 1);
     }
 
