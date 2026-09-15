@@ -308,6 +308,12 @@ fn load_puzzle_view(
     });
 
     let weak_board = board.downgrade();
+    let weak_retry_button = retry_button.downgrade();
+    board.connect_retry(move || {
+        if let Some(button) = weak_retry_button.upgrade() {
+            button.emit_clicked();
+        }
+    });
     let session_for_retry = Rc::clone(&session);
     let progress_text_for_retry = progress_text.clone();
     let show_answer_button_weak = show_answer_button.downgrade();
@@ -492,6 +498,7 @@ fn update_progress_controls(
     board.set_border_state(border_state);
     progress_text.set_label(&progress_feedback_text(progress, rating_update));
     retry_button.set_sensitive(progress.retry_enabled());
+    board.set_retry_enabled(progress.retry_enabled());
     show_answer_button.set_sensitive(progress.show_answer_enabled());
 }
 

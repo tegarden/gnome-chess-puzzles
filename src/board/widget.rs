@@ -55,6 +55,8 @@ mod imp {
         pub(super) input_enabled: Cell<bool>,
         pub(super) new_puzzle_enabled: Cell<bool>,
         pub(super) new_puzzle_handlers: RefCell<Vec<Box<dyn Fn()>>>,
+        pub(super) retry_enabled: Cell<bool>,
+        pub(super) retry_handlers: RefCell<Vec<Box<dyn Fn()>>>,
         pub(super) border_state: Cell<BorderState>,
         pub(super) user_move_handlers: RefCell<Vec<Box<dyn Fn(ChessMove)>>>,
         pub(super) highlights: RefCell<Highlights>,
@@ -260,8 +262,7 @@ impl Board {
 
     pub fn set_new_puzzle_enabled(&self, enabled: bool) {
         self.imp().new_puzzle_enabled.set(enabled);
-        self.set_cursor_from_name(enabled.then_some("pointer"));
-        self.set_tooltip_text(enabled.then_some("Click to start a new puzzle"));
+        self.update_click_affordance();
     }
 
     pub fn connect_new_puzzle<F: Fn() + 'static>(&self, handler: F) {
@@ -271,7 +272,37 @@ impl Board {
             .push(Box::new(handler));
     }
 
+    pub fn set_retry_enabled(&self, enabled: bool) {
+        self.imp().retry_enabled.set(enabled);
+        self.update_click_affordance();
+    }
+
+    fn update_click_affordance(&self) {
+        let tooltip = if self.imp().retry_enabled.get() {
+            Some("Click to retry")
+        } else if self.imp().new_puzzle_enabled.get() {
+            Some("Click to start a new puzzle")
+        } else {
+            None
+        };
+        self.set_cursor_from_name(tooltip.map(|_| "pointer"));
+        self.set_tooltip_text(tooltip);
+    }
+
+    pub fn connect_retry<F: Fn() + 'static>(&self, handler: F) {
+        self.imp()
+            .retry_handlers
+            .borrow_mut()
+            .push(Box::new(handler));
+    }
+
     fn handle_click(&self, x: f32, y: f32) {
+        if self.imp().retry_enabled.get() {
+            for handler in self.imp().retry_handlers.borrow().iter() {
+                handler();
+            }
+            return;
+        }
         if self.imp().new_puzzle_enabled.get() {
             for handler in self.imp().new_puzzle_handlers.borrow().iter() {
                 handler();
