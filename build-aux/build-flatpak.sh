@@ -16,8 +16,8 @@ else
   exit 1
 fi
 
-if ! flatpak info org.gnome.Sdk//50 >/dev/null 2>&1 ||
-  ! flatpak info org.freedesktop.Sdk.Extension.rust-stable//25.08 >/dev/null 2>&1; then
+if ! flatpak info org.gnome.Sdk//51 >/dev/null 2>&1 ||
+  ! flatpak info org.freedesktop.Sdk.Extension.rust-stable//26.08 >/dev/null 2>&1; then
   dependency_option="--install-deps-from=$remote"
 fi
 

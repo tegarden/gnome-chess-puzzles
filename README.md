@@ -64,13 +64,13 @@ cargo test
 
 ## Building a Flatpak bundle
 
-Install Flatpak Builder and the GNOME 50 SDK and Rust extension:
+Install Flatpak Builder and the GNOME 51 SDK and Rust extension:
 
 ```sh
 flatpak install --user flathub \
   org.flatpak.Builder \
-  org.gnome.Sdk//50 \
-  org.freedesktop.Sdk.Extension.rust-stable//25.08
+  org.gnome.Sdk//51 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08
 ```
 
 Then run:
