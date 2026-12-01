@@ -19,6 +19,14 @@
   <url type="homepage">https://github.com/tegarden/gnome-chess-puzzles</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.2" date="2026-12-01">
+      <description>
+        <ul>
+          <li>Click the board to retry after an incorrect move.</li>
+          <li>Prevent accidental retries or new puzzles when a double-click finishes a move.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-09-13">
       <description>
         <ul>
